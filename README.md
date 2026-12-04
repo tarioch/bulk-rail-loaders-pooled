@@ -80,6 +80,8 @@ timeout of at least 1 second.
   frame, and their baked shadow is lighter and soft-edged. The vertical
   loader also gets the horizontal one's ribbed front panel over the top of
   its track opening.
+  The silo icon (`graphics/icon-silo.png`) is the vertical loader image,
+  cropped and scaled down to 64 × 64.
 
 ## Development
 

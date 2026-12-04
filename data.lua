@@ -9,7 +9,7 @@ local max_silos = settings.startup["mbrlp-max-silos"].value
 local silo = {
     type = "proxy-container",
     name = "mbrlp-silo",
-    icon = "__base__/graphics/icons/steel-chest.png",
+    icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo.png",
     icon_size = 64,
     flags = {"player-creation"},
     minable = {mining_time = 1, result = "mbrlp-silo", count = 0},
@@ -62,7 +62,7 @@ local pool = {
 local silo_item = {
     type = "item",
     name = "mbrlp-silo",
-    icon = "__base__/graphics/icons/steel-chest.png",
+    icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo.png",
     icon_size = 64,
     subgroup = "storage",
     order = "b[storage]-c[mbrlp-silo]",

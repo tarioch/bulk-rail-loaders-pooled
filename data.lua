@@ -24,7 +24,7 @@ local silo = {
     draw_inventory_content = true,
     circuit_wire_max_distance = 9,
     -- Hook red/green wires near the top-right corner instead of the entity
-    -- centre. One point has to fit all four runtime-drawn looks: it lands on
+    -- centre. One point has to fit all four looks: it lands on
     -- the hopper frame of the loader and on the stone rim of the unloader,
     -- clear of the grate and the rails.
     circuit_connector = {{
@@ -37,6 +37,45 @@ local silo = {
     -- (they overlay the tipper grate / hopper instead of floating above)
     icon_draw_specification = {shift = {0, 0.4}, scale = 0.8, scale_for_many = 1.2}
 }
+
+-- The silo faces along its track: north/south for vertical track, east/west
+-- for horizontal track. The art is an integration patch so it can be drawn
+-- on its own render layer, and ghosts and blueprints show it too.
+local function art(name, width, height, shift)
+    return {
+        filename = "__modern-bulk-rail-loader-pooled__/graphics/" .. name .. ".png",
+        width = width,
+        height = height,
+        scale = 0.5,
+        shift = shift
+    }
+end
+
+local function four_way(prefix, width, height, shift)
+    local vertical = art(prefix .. "-vertical", width, height, shift)
+    local horizontal = art(prefix .. "-horizontal", width, height, shift)
+    return {north = vertical, east = horizontal, south = vertical, west = horizontal}
+end
+
+silo.direction_count = 4
+silo.circuit_connector = {
+    silo.circuit_connector[1], silo.circuit_connector[1],
+    silo.circuit_connector[1], silo.circuit_connector[1]
+}
+silo.picture = util.empty_sprite()
+
+-- Loading silo: a hopper structure straddling the wagon.
+silo.integration_patch = four_way("loader", 376, 420, util.by_pixel(0, -16))
+silo.integration_patch_render_layer = "higher-object-above"
+
+-- Unloading silo: a tipper grate under the wagon, covering the ties but
+-- drawn under the rail metal.
+local unload_silo = table.deepcopy(silo)
+unload_silo.name = "mbrlp-silo-unload"
+unload_silo.icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo-unload.png"
+unload_silo.placeable_by = {item = "mbrlp-silo", count = 1}
+unload_silo.integration_patch = four_way("unloader", 256, 256, nil)
+unload_silo.integration_patch_render_layer = "ground-patch-higher2"
 
 -- Hidden shared inventory, one per station. Capacity for the maximum silo
 -- count; the usable size is clamped at runtime with set_bar().
@@ -68,46 +107,6 @@ local silo_item = {
     order = "b[storage]-c[mbrlp-silo]",
     place_result = "mbrlp-silo",
     stack_size = 50
-}
-
--- Mode-dependent visuals, drawn at runtime so a station can switch between
--- them: a silo above the wagon when loading, a tipper grate under the rails
--- when unloading.
-local sprites = {
-    {
-        type = "sprite",
-        name = "mbrlp-loader-horizontal",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/loader-horizontal.png",
-        width = 376,
-        height = 420,
-        scale = 0.5,
-        shift = util.by_pixel(0, -16)
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-loader-vertical",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/loader-vertical.png",
-        width = 376,
-        height = 420,
-        scale = 0.5,
-        shift = util.by_pixel(0, -16)
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-unloader-horizontal",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/unloader-horizontal.png",
-        width = 256,
-        height = 256,
-        scale = 0.5
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-unloader-vertical",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/unloader-vertical.png",
-        width = 256,
-        height = 256,
-        scale = 0.5
-    }
 }
 
 -- Invisible inserter so Cybersyn's stop-layout scan recognises the silos as
@@ -142,5 +141,4 @@ invisible_inserter.flags = {
     "not-blueprintable", "not-deconstructable", "no-copy-paste", "not-upgradable"
 }
 
-data:extend{silo, pool, silo_item, invisible_inserter}
-data:extend(sprites)
+data:extend{silo, unload_silo, pool, silo_item, invisible_inserter}

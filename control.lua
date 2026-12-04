@@ -11,6 +11,7 @@ local POOL_NAME = "mbrlp-pool"
 local INSERTER_NAME = "mbrlp-invisible-inserter"
 
 local WAGON_SPACING = 7 -- distance between wagon centres
+local MODE_TAG = "mbrlp_mode" -- blueprint tag carrying a silo's station mode
 
 local silo_share = settings.startup["mbrlp-silo-capacity"].value
 local max_silos = settings.startup["mbrlp-max-silos"].value
@@ -612,13 +613,20 @@ end
 
 -- Silos only exist as part of a station: a built silo joins the stop on
 -- whose track it sits, and one without such a stop is removed again.
-local function auto_attach(silo)
+-- A silo built from a blueprint carries its station's mode in its tags; it
+-- sets the mode of a station that has no silos yet.
+local function auto_attach(silo, tags)
     local stop = stop_for_silo(silo)
     if not stop then
         silo.destroy()
         return
     end
-    attach_silo(silo, group_for_stop(stop))
+    local group = group_for_stop(stop)
+    local mode = tags and tags[MODE_TAG]
+    if (mode == "load" or mode == "unload") and not next(group.silos) then
+        group.mode = mode
+    end
+    attach_silo(silo, group)
 end
 
 script.on_event({
@@ -630,7 +638,7 @@ script.on_event({
     local entity = event.entity
     if not (entity and entity.valid) then return end
     if entity.name == SILO_NAME then
-        auto_attach(entity)
+        auto_attach(entity, event.tags)
     elseif is_silo_ghost(entity) then
         track_ghost(entity)
     end
@@ -649,6 +657,67 @@ script.on_event({
         storage.stop_to_group[entity.unit_number] = nil
         local group = group_id and storage.groups[group_id]
         if group then group.stop = nil end
+    end
+end)
+
+-- ---------------------------------------------------------------------------
+-- Blueprints and copy-paste
+-- ---------------------------------------------------------------------------
+
+local function group_of_silo(silo)
+    local group_id = storage.silo_to_group[silo.unit_number]
+    return group_id and storage.groups[group_id]
+end
+
+local function blueprint_being_set_up(event, player)
+    if event.record and event.record.valid then return event.record end
+    for _, stack in pairs{event.stack, player.blueprint_to_setup, player.cursor_stack} do
+        if stack and stack.valid_for_read and stack.is_blueprint then return stack end
+    end
+end
+
+-- Store each silo's station mode in the blueprint, so a pasted unloading
+-- station comes up unloading.
+script.on_event(defines.events.on_player_setup_blueprint, function(event)
+    local player = game.players[event.player_index]
+    local blueprint = blueprint_being_set_up(event, player)
+    if not blueprint then return end
+    for index, entity in pairs(event.mapping.get()) do
+        if entity.valid then
+            local mode
+            if entity.name == SILO_NAME then
+                local group = group_of_silo(entity)
+                mode = group and group.mode
+            elseif is_silo_ghost(entity) then
+                mode = entity.tags and entity.tags[MODE_TAG]
+            end
+            if mode then blueprint.set_blueprint_entity_tag(index, MODE_TAG, mode) end
+        end
+    end
+end)
+
+-- Copying train stop settings also copies the bulk loader mode and the
+-- locomotive gap used by the station panel.
+script.on_event(defines.events.on_entity_settings_pasted, function(event)
+    local source, destination = event.source, event.destination
+    if not (source.valid and destination.valid
+            and source.type == "train-stop" and destination.type == "train-stop") then
+        return
+    end
+    storage.gap_styles[destination.unit_number] = storage.gap_styles[source.unit_number]
+
+    local source_id = storage.stop_to_group[source.unit_number]
+    local source_group = source_id and storage.groups[source_id]
+    local mode = source_group and source_group.mode or "load"
+    local destination_id = storage.stop_to_group[destination.unit_number]
+    local group = destination_id and storage.groups[destination_id]
+    if not (group and group.pool.valid) then
+        if mode == "load" then return end -- a station without a group loads
+        group = group_for_stop(destination)
+    end
+    if group.mode ~= mode then
+        group.mode = mode
+        redraw_group(group)
     end
 end)
 

@@ -23,6 +23,15 @@ Requires **Factorio ≥ 2.1.0**.
 3. Loading stations show a hopper structure over each wagon; unloading
    stations show a tipper grate beneath the track.
 
+### Blueprints
+
+Stations can be copied with blueprints: the train stop, the silos and their
+circuit wires are placed as usual, and each silo remembers whether its station
+loads or unloads. Silo ghosts turn into silos by themselves once their train
+stop is built and nothing blocks them, so no silo items are needed. Copying a
+train stop's settings onto another stop (shift + right click, shift + left
+click) also copies the station mode.
+
 ### Circuit network / Cybersyn
 
 Wire **exactly one** silo (any of them) to your circuit network or Cybersyn

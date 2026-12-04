@@ -3,35 +3,71 @@ local util = require("util")
 local silo_share = settings.startup["mbrlp-silo-capacity"].value
 local max_silos = settings.startup["mbrlp-max-silos"].value
 
+-- Silo art, facing along the track: north/south for vertical track,
+-- east/west for horizontal track. It is an integration patch so it gets its
+-- own render layer; ghosts and blueprints show it too.
+local function art(prefix, width, height, shift)
+    local function sheet(orientation)
+        return {
+            filename = "__modern-bulk-rail-loader-pooled__/graphics/" .. prefix .. "-" .. orientation .. ".png",
+            width = width,
+            height = height,
+            scale = 0.5,
+            shift = shift
+        }
+    end
+    local vertical, horizontal = sheet("vertical"), sheet("horizontal")
+    return {north = vertical, east = horizontal, south = vertical, west = horizontal}
+end
+
+-- Hook red/green wires near the top-right corner instead of the entity
+-- centre. One point has to fit all four looks: it lands on the hopper frame
+-- of the loader and on the stone rim of the unloader, clear of the grate and
+-- the rails.
+local circuit_connector = {
+    points = {
+        wire = {red = {1.4, -1.55}, green = {1.62, -1.55}},
+        shadow = {red = {1.6, -1.35}, green = {1.82, -1.35}}
+    }
+}
+
 -- Visible silo: a proxy-container window onto the station's shared pool.
 -- It has no inventory of its own; all interactions (players, inserters,
 -- circuit reads) are forwarded to the pool container at runtime.
+-- This is the loading silo: a hopper structure straddling the wagon.
 local silo = {
     type = "proxy-container",
     name = "mbrlp-silo",
-    icon = "__base__/graphics/icons/steel-chest.png",
+    icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo.png",
     icon_size = 64,
     flags = {"player-creation"},
     minable = {mining_time = 1, result = "mbrlp-silo", count = 0},
     max_health = 350,
     collision_box = {{-1.8, -1.8}, {1.8, 1.8}},
+    -- Silos sit on the track: collide with buildings (is_object), belts
+    -- (transport_belt) and characters, but not with rails or trains.
+    collision_mask = {layers = {is_object = true, transport_belt = true, player = true}},
     selection_box = {{-1.85, -1.85}, {1.85, 1.85}},
+    direction_count = 4,
+    picture = util.empty_sprite(),
+    integration_patch = art("loader", 376, 420, util.by_pixel(0, -16)),
+    integration_patch_render_layer = "higher-object-above",
     draw_inventory_content = true,
     circuit_wire_max_distance = 9,
-    -- Hook red/green wires near the top-right corner instead of the entity
-    -- centre. One point has to fit all four runtime-drawn looks: it lands on
-    -- the hopper frame of the loader and on the stone rim of the unloader,
-    -- clear of the grate and the rails.
-    circuit_connector = {{
-        points = {
-            wire = {red = {1.4, -1.55}, green = {1.62, -1.55}},
-            shadow = {red = {1.6, -1.35}, green = {1.82, -1.35}}
-        }
-    }},
+    -- one connector per direction
+    circuit_connector = {circuit_connector, circuit_connector, circuit_connector, circuit_connector},
     -- keep the alt-mode content icons small and on the entity itself
     -- (they overlay the tipper grate / hopper instead of floating above)
     icon_draw_specification = {shift = {0, 0.4}, scale = 0.8, scale_for_many = 1.2}
 }
+
+-- Unloading silo: a tipper grate under the wagon, covering the ties but
+-- drawn under the rail metal.
+local unload_silo = table.deepcopy(silo)
+unload_silo.name = "mbrlp-silo-unload"
+unload_silo.placeable_by = {item = "mbrlp-silo", count = 1}
+unload_silo.integration_patch = art("unloader", 256, 256, nil)
+unload_silo.integration_patch_render_layer = "ground-patch-higher2"
 
 -- Hidden shared inventory, one per station. Capacity for the maximum silo
 -- count; the usable size is clamped at runtime with set_bar().
@@ -57,52 +93,12 @@ local pool = {
 local silo_item = {
     type = "item",
     name = "mbrlp-silo",
-    icon = "__base__/graphics/icons/steel-chest.png",
+    icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo.png",
     icon_size = 64,
     subgroup = "storage",
     order = "b[storage]-c[mbrlp-silo]",
     place_result = "mbrlp-silo",
     stack_size = 50
-}
-
--- Mode-dependent visuals, drawn at runtime so a station can switch between
--- them: a silo above the wagon when loading, a tipper grate under the rails
--- when unloading.
-local sprites = {
-    {
-        type = "sprite",
-        name = "mbrlp-loader-horizontal",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/loader-horizontal.png",
-        width = 376,
-        height = 420,
-        scale = 0.5,
-        shift = util.by_pixel(0, -16)
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-loader-vertical",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/loader-vertical.png",
-        width = 376,
-        height = 420,
-        scale = 0.5,
-        shift = util.by_pixel(0, -16)
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-unloader-horizontal",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/unloader-horizontal.png",
-        width = 256,
-        height = 256,
-        scale = 0.5
-    },
-    {
-        type = "sprite",
-        name = "mbrlp-unloader-vertical",
-        filename = "__modern-bulk-rail-loader-pooled__/graphics/unloader-vertical.png",
-        width = 256,
-        height = 256,
-        scale = 0.5
-    }
 }
 
 -- Invisible inserter so Cybersyn's stop-layout scan recognises the silos as
@@ -137,5 +133,4 @@ invisible_inserter.flags = {
     "not-blueprintable", "not-deconstructable", "no-copy-paste", "not-upgradable"
 }
 
-data:extend{silo, pool, silo_item, invisible_inserter}
-data:extend(sprites)
+data:extend{silo, unload_silo, pool, silo_item, invisible_inserter}

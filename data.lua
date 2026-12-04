@@ -72,7 +72,6 @@ silo.integration_patch_render_layer = "higher-object-above"
 -- drawn under the rail metal.
 local unload_silo = table.deepcopy(silo)
 unload_silo.name = "mbrlp-silo-unload"
-unload_silo.icon = "__modern-bulk-rail-loader-pooled__/graphics/icon-silo-unload.png"
 unload_silo.placeable_by = {item = "mbrlp-silo", count = 1}
 unload_silo.integration_patch = four_way("unloader", 256, 256, nil)
 unload_silo.integration_patch_render_layer = "ground-patch-higher2"

@@ -627,6 +627,8 @@ local function auto_attach(silo, tags)
         group.mode = mode
     end
     attach_silo(silo, group)
+    -- the station panel refreshes after placing silos; do the same here
+    cybersyn_refresh(stop)
 end
 
 script.on_event({

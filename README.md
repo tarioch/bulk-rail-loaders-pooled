@@ -53,8 +53,10 @@ timeout of at least 1 second.
   them.
 * Stations are uniform: the whole station either loads or unloads. Mixed
   stations would mix incoming and outgoing cargo in one pool.
-* Hand-placed silos attach to the nearest train stop within 100 tiles
-  (preferring stops that already have silos), or get a private pool if none.
+* Silos only exist as part of a station: a silo built from a blueprint (or
+  any other way) joins the train stop on whose track it sits, the nearest one
+  along that track. A silo ghost waits until such a stop exists, so robots
+  can build a station blueprint in any order.
 
 ## Licensing / attribution
 

@@ -13,6 +13,11 @@ local INSERTER_NAME = "mbrlp-invisible-inserter"
 local WAGON_SPACING = 7 -- distance between wagon centres
 
 local silo_share = settings.startup["mbrlp-silo-capacity"].value
+local max_silos = settings.startup["mbrlp-max-silos"].value
+
+-- How far down the track from its stop the last silo of a station can sit
+-- (the longest panel layout leaves two wagon slots for locomotives).
+local MAX_REACH = (max_silos + 2) * WAGON_SPACING + 3
 
 local function init_storage()
     storage.groups = storage.groups or {}                 -- group id (pool unit_number) -> group
@@ -219,12 +224,56 @@ local function clear_silo_ghosts(stop)
 end
 
 -- ---------------------------------------------------------------------------
+-- Station geometry
+-- ---------------------------------------------------------------------------
+
+-- lateral: fixed offset from the stop onto the track centre.
+-- axis: the direction trains extend away from the stop.
+local RAIL_LAYOUT = {
+    [defines.direction.north] = {lateral = {x = -2, y = 0}, axis = {x = 0, y = 1}},
+    [defines.direction.east]  = {lateral = {x = 0, y = -2}, axis = {x = -1, y = 0}},
+    [defines.direction.south] = {lateral = {x = 2, y = 0},  axis = {x = 0, y = -1}},
+    [defines.direction.west]  = {lateral = {x = 0, y = 2},  axis = {x = 1, y = 0}}
+}
+
+-- Distance along the track from a stop to a position on the stop's own
+-- track, within reach of its silos; nil for any other position.
+local function track_offset(stop, position)
+    local layout = RAIL_LAYOUT[stop.direction]
+    if not layout then return end
+    local dx = position.x - (stop.position.x + layout.lateral.x)
+    local dy = position.y - (stop.position.y + layout.lateral.y)
+    local along = dx * layout.axis.x + dy * layout.axis.y
+    local across = dx * layout.axis.y - dy * layout.axis.x
+    if math.abs(across) < 1 and along > 0 and along <= MAX_REACH then
+        return along
+    end
+end
+
+-- The stop whose track the silo sits on; the nearest one when several
+-- stops share the track.
+local function stop_for_silo(silo)
+    local best, best_along
+    local stops = silo.surface.find_entities_filtered{
+        type = "train-stop", position = silo.position, radius = MAX_REACH + 3, force = silo.force
+    }
+    for _, stop in pairs(stops) do
+        local along = track_offset(stop, silo.position)
+        if along and (not best or along < best_along) then
+            best, best_along = stop, along
+        end
+    end
+    return best
+end
+
+-- ---------------------------------------------------------------------------
 -- Silo ghosts
 -- ---------------------------------------------------------------------------
 
 -- Silos have no recipe: every silo is placed by script for free. Ghosts
 -- (from the station panel or from blueprints) are revived by script as soon
--- as they sit on a rail and nothing is in the way.
+-- as they sit on a rail of a train stop's track and nothing is in the way;
+-- a ghost built before its stop waits for it.
 
 local function has_rail(surface, position)
     return #surface.find_entities_filtered{
@@ -260,7 +309,7 @@ local function revive_ghosts()
     for unit_number, ghost in pairs(ghosts) do
         if not ghost.valid then
             ghosts[unit_number] = nil
-        elseif has_rail(ghost.surface, ghost.position) then
+        elseif has_rail(ghost.surface, ghost.position) and stop_for_silo(ghost) then
             -- raise_revive hands the ghost's tags to the build handler, which
             -- attaches the new silo to its station
             local _, silo = ghost.revive{raise_revive = true}
@@ -455,15 +504,6 @@ end)
 -- Placement along the track
 -- ---------------------------------------------------------------------------
 
--- lateral: fixed offset from the stop onto the track centre.
--- axis: the direction trains extend away from the stop.
-local RAIL_LAYOUT = {
-    [defines.direction.north] = {lateral = {x = -2, y = 0}, axis = {x = 0, y = 1}},
-    [defines.direction.east]  = {lateral = {x = 0, y = -2}, axis = {x = -1, y = 0}},
-    [defines.direction.south] = {lateral = {x = 2, y = 0},  axis = {x = 0, y = -1}},
-    [defines.direction.west]  = {lateral = {x = 0, y = 2},  axis = {x = 1, y = 0}}
-}
-
 local function wagon_offsets(count, gap_style)
     local offsets = {}
     for i = 1, count do
@@ -570,31 +610,15 @@ local function rebuild_silos(stop, count)
     cybersyn_refresh(stop)
 end
 
--- Hand-placed or ghost-revived silos join the nearest station's group;
--- with no station in range they get a private pool.
+-- Silos only exist as part of a station: a built silo joins the stop on
+-- whose track it sits, and one without such a stop is removed again.
 local function auto_attach(silo)
-    local stops = silo.surface.find_entities_filtered{
-        type = "train-stop", position = silo.position, radius = 100
-    }
-    local best, best_score
-    for _, stop in pairs(stops) do
-        local dx = stop.position.x - silo.position.x
-        local dy = stop.position.y - silo.position.y
-        local score = dx * dx + dy * dy
-        if storage.stop_to_group[stop.unit_number] then
-            score = score - 1e9 -- strongly prefer stops that already have a group
-        end
-        if not best or score < best_score then
-            best, best_score = stop, score
-        end
+    local stop = stop_for_silo(silo)
+    if not stop then
+        silo.destroy()
+        return
     end
-    local group
-    if best then
-        group = group_for_stop(best)
-    else
-        group = create_group(silo.surface, silo.position, silo.force, nil)
-    end
-    attach_silo(silo, group)
+    attach_silo(silo, group_for_stop(stop))
 end
 
 script.on_event({

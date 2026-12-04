@@ -15,6 +15,11 @@ local silo = {
     minable = {mining_time = 1, result = "mbrlp-silo", count = 0},
     max_health = 350,
     collision_box = {{-1.8, -1.8}, {1.8, 1.8}},
+    -- Silos sit on the track. The default container mask shares the item and
+    -- object layers with rails, so a silo ghost could neither be placed over
+    -- a rail nor revived onto one. Keep colliding with other buildings
+    -- (is_object) and characters, but not with rails or trains.
+    collision_mask = {layers = {is_object = true, player = true}},
     selection_box = {{-1.85, -1.85}, {1.85, 1.85}},
     draw_inventory_content = true,
     circuit_wire_max_distance = 9,

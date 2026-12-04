@@ -18,7 +18,8 @@ Requires **Factorio ≥ 2.1.0**.
 1. Open a train stop and use the **Bulk loaders** panel: pick the wagon count,
    locomotive gap, and the station mode (**Load** / **Unload**).
 2. Silos are placed automatically over each wagon slot; blocked positions get
-   ghosts you can revive after clearing obstructions.
+   ghosts that turn into silos by themselves once the obstruction is cleared.
+   Silos have no recipe: they are always placed for free.
 3. Loading stations show a hopper structure over each wagon; unloading
    stations show a tipper grate beneath the track.
 

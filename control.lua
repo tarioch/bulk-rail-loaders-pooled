@@ -113,17 +113,6 @@ local function redraw_group(group)
     end
 end
 
-script.on_configuration_changed(function()
-    init_storage()
-    for _, inserter in pairs(storage.silo_inserters) do
-        if inserter.valid then inserter.disabled_by_script = true end
-    end
-    -- pick up changed sprites and render layers on existing stations
-    for _, group in pairs(storage.groups) do
-        redraw_group(group)
-    end
-end)
-
 -- ---------------------------------------------------------------------------
 -- Attaching / removing silos
 -- ---------------------------------------------------------------------------
@@ -228,6 +217,68 @@ local function clear_silo_ghosts(stop)
         if ghost.valid then ghost.destroy() end
     end
 end
+
+-- ---------------------------------------------------------------------------
+-- Silo ghosts
+-- ---------------------------------------------------------------------------
+
+-- Silos have no recipe: every silo is placed by script for free. Ghosts
+-- (from the station panel or from blueprints) are revived by script as soon
+-- as they sit on a rail and nothing is in the way.
+
+local function has_rail(surface, position)
+    return #surface.find_entities_filtered{
+        type = "straight-rail", position = position, radius = 1, limit = 1
+    } > 0
+end
+
+local function is_silo_ghost(entity)
+    return entity.name == "entity-ghost" and entity.ghost_name == SILO_NAME
+end
+
+-- Silo ghosts waiting to be revived, by unit number. Created on first use
+-- with every silo ghost already in the game, so saves from before ghost
+-- tracking pick up their ghosts too.
+local function silo_ghosts()
+    if not storage.silo_ghosts then
+        storage.silo_ghosts = {}
+        for _, surface in pairs(game.surfaces) do
+            for _, ghost in pairs(surface.find_entities_filtered{name = "entity-ghost", ghost_name = SILO_NAME}) do
+                storage.silo_ghosts[ghost.unit_number] = ghost
+            end
+        end
+    end
+    return storage.silo_ghosts
+end
+
+local function track_ghost(ghost)
+    silo_ghosts()[ghost.unit_number] = ghost
+end
+
+local function revive_ghosts()
+    local ghosts = silo_ghosts()
+    for unit_number, ghost in pairs(ghosts) do
+        if not ghost.valid then
+            ghosts[unit_number] = nil
+        elseif has_rail(ghost.surface, ghost.position) then
+            -- raise_revive hands the ghost's tags to the build handler, which
+            -- attaches the new silo to its station
+            local _, silo = ghost.revive{raise_revive = true}
+            if silo then ghosts[unit_number] = nil end
+        end
+    end
+end
+
+script.on_configuration_changed(function()
+    init_storage()
+    for _, inserter in pairs(storage.silo_inserters) do
+        if inserter.valid then inserter.disabled_by_script = true end
+    end
+    -- pick up changed sprites and render layers on existing stations
+    for _, group in pairs(storage.groups) do
+        redraw_group(group)
+    end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Cybersyn 2 exact loading
@@ -382,6 +433,7 @@ script.on_nth_tick(60, function()
     for _, group in pairs(storage.groups) do
         process_group(group)
     end
+    revive_ghosts()
 end)
 
 -- Immediate transfer on arrival, only for the group at the stop the train
@@ -446,10 +498,7 @@ local function classify_position(surface, position)
             return "blocked"
         end
     end
-    local rails = surface.find_entities_filtered{
-        type = "straight-rail", position = position, radius = 1
-    }
-    return #rails > 0 and "free" or "no-rail"
+    return has_rail(surface, position) and "free" or "no-rail"
 end
 
 local function cybersyn_refresh(stop)
@@ -503,10 +552,11 @@ local function rebuild_silos(stop, count)
             attach_silo(silo, group)
             placed = placed + 1
         else
-            stop.surface.create_entity{
+            local ghost = stop.surface.create_entity{
                 name = "entity-ghost", inner_name = SILO_NAME,
                 position = position, force = stop.force, expires = false
             }
+            if ghost then track_ghost(ghost) end
             ghosts = ghosts + 1
         end
         stop.surface.create_trivial_smoke{name = "smoke-fast", position = position}
@@ -514,7 +564,7 @@ local function rebuild_silos(stop, count)
 
     if ghosts > 0 then
         game.print(string.format(
-            "Placed %d silo(s) and %d ghost(s). Clear obstructions (or add rails) to revive the ghosts.",
+            "Placed %d silo(s) and %d ghost(s). The ghosts turn into silos once obstructions are cleared (or rails added).",
             placed, ghosts))
     end
     cybersyn_refresh(stop)
@@ -554,8 +604,11 @@ script.on_event({
     defines.events.script_raised_revive
 }, function(event)
     local entity = event.entity
-    if entity and entity.valid and entity.name == SILO_NAME then
+    if not (entity and entity.valid) then return end
+    if entity.name == SILO_NAME then
         auto_attach(entity)
+    elseif is_silo_ghost(entity) then
+        track_ghost(entity)
     end
 end)
 
